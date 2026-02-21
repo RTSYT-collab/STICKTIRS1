@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Stick Tir</title>
+<style>
+body, html { margin:0; padding:0; overflow:hidden; font-family:Arial,sans-serif; background:black; }
+canvas { position:absolute; top:0; left:0; width:100vw; height:100vh; display:none; }
+#mobileControls { position:absolute; bottom:30px; left:50%; transform:translateX(-50%); display:flex; gap:20px; z-index:20; }
+.mobileBtn { width:60px; height:60px; border-radius:50%; background:rgba(255,255,255,0.2); border:2px solid white; color:white; font-size:30px; display:flex; align-items:center; justify-content:center; user-select:none; touch-action:none; }
+.mobileBtn:active { background:rgba(255,255,255,0.5); }
+#welcomeScreen { position:absolute; top:0; left:0; width:100vw; height:100vh; background:black; color:white; display:flex; flex-direction:column; justify-content:center; align-items:center; z-index:10; }
+#welcomeScreen h1 { font-size:50px; margin:20px; }
+#welcomeScreen button { font-size:30px; padding:15px 30px; cursor:pointer; margin:10px; }
+#shop { display:none; color:white; text-align:center; }
+#shop button { font-size:20px; padding:10px 20px; margin:5px; }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="mobileControls">
+  <button class="mobileBtn" id="leftBtn">←</button>
+  <button class="mobileBtn" id="shootBtn">⭘</button>
+  <button class="mobileBtn" id="rightBtn">→</button>
+</div>
+
+<div id="welcomeScreen">
+  <h1>Stick Tir</h1>
+  <button id="startGameBtn">Commencer</button>
+  <button onclick="openShop()">Boutique</button>
+</div>
+
+<div id="shop">
+  <h2>Boutique</h2>
+  <p>Argent: <span id="coins">100</span></p>
+  <button onclick="buySkin('red','50')">Skin Rouge (50 coins)</button>
+  <button onclick="buyDoubleShot(30)">Double Tir 30 min (70 coins)</button>
+  <button onclick="buyFastShot(10)">Tir rapide 10 min (70 coins)</button>
+  <button onclick="buySpeedBoost(10)">Vitesse + 2 pour 10 min (70 coins)</button>
+  <br>
+  <button onclick="closeShop()">Retour</button>
+</div>
+
+<audio id="bgMusicWelcome" src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3" loop></audio>
+<audio id="bgMusicGame" src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" loop></audio>
+
+<script>
+const canvas=document.getElementById('gameCanvas');
+const ctx=canvas.getContext('2d');
+function resizeCanvas(){ canvas.width=window.innerWidth; canvas.height=window.innerHeight; }
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+let player={x:canvas.width/2,y:canvas.height-50,width:20,height:40,baseSpeed:5,health:100};
+const bullets=[], enemies=[], particles=[];
+let score=0, gameRunning=false, enemyInterval=null, shootInterval=null;
+
+let playerName = prompt("Entrez votre pseudo:", "Joueur") || "Joueur";
+
+const musicWelcome=document.getElementById('bgMusicWelcome');
+const musicGame=document.getElementById('bgMusicGame');
+musicWelcome.volume=0.2; musicGame.volume=0.3;
+
+let mobileKeys={left:false, right:false};
+document.getElementById('leftBtn').addEventListener('touchstart', e=>{ e.preventDefault(); mobileKeys.left=true; });
+document.getElementById('leftBtn').addEventListener('touchend', e=>{ e.preventDefault(); mobileKeys.left=false; });
+document.getElementById('rightBtn').addEventListener('touchstart', e=>{ e.preventDefault(); mobileKeys.right=true; });
+document.getElementById('rightBtn').addEventListener('touchend', e=>{ e.preventDefault(); mobileKeys.right=false; });
+document.getElementById('shootBtn').addEventListener('touchstart', e=>{ e.preventDefault(); startShooting(); });
+document.getElementById('shootBtn').addEventListener('touchend', e=>{ e.preventDefault(); stopShooting(); });
+
+const keys={};
+document.addEventListener('keydown', e=>{ keys[e.code]=true; if(e.code==='Space') startShooting(); });
+document.addEventListener('keyup', e=>{ keys[e.code]=false; if(e.code==='Space') stopShooting(); });
+
+// boutique
+let coins=parseInt(localStorage.getItem('coins'))||100;
+let doubleShotEnd=parseInt(localStorage.getItem('doubleShotEnd'))||0;
+let fastShotEnd=parseInt(localStorage.getItem('fastShotEnd'))||0;
+let speedBoostEnd=parseInt(localStorage.getItem('speedBoostEnd'))||0;
+let currentSkin=localStorage.getItem('skin')||'lime';
+
+function updateShopDisplay(){ document.getElementById('coins').textContent=coins; }
+
+function buySkin(name, price){
+  price=parseInt(price);
+  if(coins>=price){ coins-=price; currentSkin=name; localStorage.setItem('skin',currentSkin); localStorage.setItem('coins',coins); updateShopDisplay(); alert("Skin acheté !"); } 
+  else alert("Pas assez de coins !");
+}
+function buyDoubleShot(minutes){
+  const price=70;
+  if(coins>=price){ coins-=price; doubleShotEnd=Date.now()+minutes*60*1000; localStorage.setItem('doubleShotEnd',doubleShotEnd); localStorage.setItem('coins',coins); updateShopDisplay(); alert("Double tir activé !"); }
+  else alert("Pas assez de coins !");
+}
+function buyFastShot(minutes){
+  const price=70;
+  if(coins>=price){ coins-=price; fastShotEnd=Date.now()+minutes*60*1000; localStorage.setItem('fastShotEnd',fastShotEnd); localStorage.setItem('coins',coins); updateShopDisplay(); alert("Tir rapide activé !"); }
+  else alert("Pas assez de coins !"); 
+}
+function buySpeedBoost(minutes){
+  const price=70;
+  if(coins>=price){ coins-=price; speedBoostEnd=Date.now()+minutes*60*1000; localStorage.setItem('speedBoostEnd',speedBoostEnd); localStorage.setItem('coins',coins); updateShopDisplay(); alert("Vitesse augmentée !"); }
+  else alert("Pas assez de coins !"); 
+}
+
+function isDoubleShotActive(){ return Date.now()<doubleShotEnd; }
+function isFastShotActive(){ return Date.now()<fastShotEnd; }
+function isSpeedBoostActive(){ return Date.now()<speedBoostEnd; }
+
+function openShop(){ document.getElementById('welcomeScreen').style.display='none'; document.getElementById('shop').style.display='block'; }
+function closeShop(){ document.getElementById('shop').style.display='none'; document.getElementById('welcomeScreen').style.display='flex'; }
+updateShopDisplay();
+
+// tir
+function startShooting(){
+  if(shootInterval) return;
+  let interval = isFastShotActive()?100:200;
+  shootInterval=setInterval(()=>{
+    if(gameRunning){
+      bullets.push({x:player.x-5,y:player.y-10,width:3,height:10,speed:7});
+      if(isDoubleShotActive()) bullets.push({x:player.x+5,y:player.y-10,width:3,height:10,speed:7});
+    }
+  }, interval);
+}
+function stopShooting(){ clearInterval(shootInterval); shootInterval=null; }
+
+// particules
+function createExplosion(x,y,color){ for(let i=0;i<15;i++){ particles.push({x:x,y:y,vx:(Math.random()-0.5)*4,vy:(Math.random()-0.5)*4,life:30+Math.random()*20,color:color}); } }
+function updateParticles(){ for(let i=particles.length-1;i>=0;i--){ let p=particles[i]; p.x+=p.vx; p.y+=p.vy; p.life-=1; if(p.life<=0) particles.splice(i,1); } }
+function drawParticles(){ particles.forEach(p=>{ ctx.strokeStyle=p.color; ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x-p.vx,p.y-p.vy); ctx.stroke(); }); }
+
+// collisions
+function isColliding(a,b){ const rect={x:b.x-b.width/2,y:b.y-b.height,width:b.width,height:b.height}; return a.x<rect.x+rect.width && a.x+a.width>rect.x && a.y<rect.y+rect.height && a.y+a.height>rect.y; }
+
+// ennemis
+function spawnEnemy(){ if(enemies.length>=5) return; const x=Math.random()*(canvas.width-20); enemies.push({x,y:0,width:20,height:40,speed:2}); }
+
+// reset
+function resetGame(){
+  player={x:canvas.width/2,y:canvas.height-50,width:20,height:40,baseSpeed:5,health:100};
+  bullets.length=0; enemies.length=0; particles.length=0; score=0; gameRunning=false;
+  if(enemyInterval) clearInterval(enemyInterval);
+  canvas.style.display='none';
+  document.getElementById('mobileControls').style.display='flex';
+  document.getElementById('welcomeScreen').style.display='flex';
+  musicGame.pause(); musicGame.currentTime=0;
+  musicWelcome.play();
+}
+
+// stickman
+function drawStickman(x,y,h,color){ ctx.strokeStyle=color; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(x,y-h*0.8,h*0.2,0,Math.PI*2); ctx.moveTo(x,y-h*0.6); ctx.lineTo(x,y-h*0.2); ctx.moveTo(x-h*0.2,y-h*0.5); ctx.lineTo(x+h*0.2,y-h*0.5); ctx.moveTo(x,y-h*0.2); ctx.lineTo(x-h*0.2,y); ctx.moveTo(x,y-h*0.2); ctx.lineTo(x+h*0.2,y); ctx.stroke(); }
+
+// update
+function update(){
+  if(!gameRunning) return;
+  let speed = player.baseSpeed + (isSpeedBoostActive()?2:0);
+  if(keys['ArrowLeft']||mobileKeys.left) player.x-=speed;
+  if(keys['ArrowRight']||mobileKeys.right) player.x+=speed;
+  if(player.x<0) player.x=0; if(player.x>canvas.width) player.x=canvas.width;
+
+  bullets.forEach((b,i)=>{ b.y-=b.speed; if(b.y<0) bullets.splice(i,1); });
+
+  enemies.forEach((e,i)=>{
+    e.y+=e.speed;
+    bullets.forEach((b,j)=>{
+      if(isColliding(b,e)){ bullets.splice(j,1); enemies.splice(i,1); score+=10; createExplosion(e.x,e.y-20,'red'); }
+    });
+    if(e.y>canvas.height){ enemies.splice(i,1); player.health-=20; }
+    if(isColliding({x:player.x,y:player.y,width:player.width,height:player.height},e)){ enemies.splice(i,1); player.health-=20; createExplosion(e.x,e.y-20,'red'); }
+  });
+
+  if(player.health<=0){ setTimeout(resetGame,1000); }
+  updateParticles();
+}
+
+// draw
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawStickman(player.x,player.y,40,currentSkin);
+  ctx.fillStyle='yellow'; bullets.forEach(b=>ctx.fillRect(b.x,b.y,b.width,b.height));
+  enemies.forEach(e=>drawStickman(e.x,e.y,40,'red'));
+  drawParticles();
+  ctx.fillStyle='white'; ctx.font='20px Arial'; ctx.fillText('Score:'+score,10,30);
+  ctx.fillStyle='gray'; ctx.fillRect(10,40,100,15);
+  ctx.fillStyle=player.health>60?'green':player.health>30?'yellow':'red';
+  ctx.fillRect(10,40,player.health,15); ctx.strokeStyle='white'; ctx.strokeRect(10,40,100,15);
+}
+
+function loop(){ update(); draw(); requestAnimationFrame(loop); }
+loop();
+
+// start
+document.getElementById('startGameBtn').addEventListener('click', ()=>{
+  document.getElementById('welcomeScreen').style.display='none';
+  canvas.style.display='block';
+  document.getElementById('mobileControls').style.display='flex';
+  gameRunning=true;
+  enemyInterval=setInterval(spawnEnemy,1500);
+  musicWelcome.pause(); musicWelcome.currentTime=0;
+  musicGame.play();
+});
+</script>
+</body>
+</html>
